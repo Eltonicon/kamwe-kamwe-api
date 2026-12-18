@@ -32,14 +32,15 @@ db.exec(`
 
 const ALLOWED_ORIGINS = [
   'https://kamwe-kamwe-hotel-ocip.onrender.com',
+  'https://kamwe-kamwe-hotel-64pu.onrender.com',
   'http://localhost:3000',
   'http://127.0.0.1:5500'
 ];
 
 app.use(cors({
-  origin(origin, callback) {
-    if (!origin || ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
-    return callback(new Error('Origin not allowed'));
+  origin(origin, cb) {
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+    return cb(new Error('Origin not allowed'));
   }
 }));
 app.use(express.json({ limit: '256kb' }));
@@ -54,33 +55,30 @@ function verifyToken(token) {
   if (!token || !token.includes('.')) return null;
   const [body, sig] = token.split('.');
   const expected = crypto.createHmac('sha256', ADMIN_TOKEN_SECRET).update(body).digest('base64url');
-  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   const data = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-  if (Date.now() > data.exp) return null;
-  return data;
+  return Date.now() > data.exp ? null : data;
 }
 
 function requireAdmin(req, res, next) {
-  const auth = req.headers.authorization || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
-  if (!verifyToken(token)) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-  return next();
+  const h = req.headers.authorization || '';
+  const t = h.startsWith('Bearer ') ? h.slice(7) : '';
+  return verifyToken(t) ? next() : res.status(401).json({ error: 'Unauthorized' });
 }
 
-// Public guest endpoint (called by index.html / PWABuilder APK)
+app.get('/health', (req, res) => res.json({ ok: true, service: 'kamwe-kamwe-api' }));
+
 app.post('/api/orders', (req, res) => {
   const { guest_name, phone, room_or_table, service_type, items, total_ugx, notes } = req.body || {};
-  if (!guest_name || !phone || !room_or_table || !Array.isArray(items) || items.length === 0) {
+  if (!guest_name || !phone || !room_or_table || !Array.isArray(items) || !items.length) {
     return res.status(400).json({ error: 'Missing required guest or order fields.' });
   }
-
-  const stmt = db.prepare(`
+  const info = db.prepare(`
     INSERT INTO orders (guest_name, phone, room_or_table, service_type, items_json, total_ugx, notes)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-  `);
-  const info = stmt.run(
+  `).run(
     String(guest_name).trim(),
     String(phone).trim(),
     String(room_or_table).trim(),
@@ -89,43 +87,36 @@ app.post('/api/orders', (req, res) => {
     Number(total_ugx) || 0,
     String(notes || '').trim()
   );
-
   return res.status(201).json({ id: info.lastInsertRowid, status: 'pending' });
 });
 
-// Staff login
 app.post('/api/admin/login', (req, res) => {
   const { passcode } = req.body || {};
   if (typeof passcode !== 'string' || passcode !== ADMIN_PASSCODE) {
     return res.status(401).json({ error: 'Invalid passcode' });
   }
-  const token = signToken({ role: 'admin', exp: Date.now() + 1000 * 60 * 60 * 12 });
-  return res.json({ token });
+  return res.json({ token: signToken({ role: 'admin', exp: Date.now() + 43200000 }) });
 });
 
-// Protected staff routes
 app.get('/api/admin/orders', requireAdmin, (req, res) => {
-  const rows = db.prepare('SELECT * FROM orders ORDER BY id DESC').all().map((row) => ({
-    ...row,
-    items: JSON.parse(row.items_json)
+  const rows = db.prepare('SELECT * FROM orders ORDER BY id DESC').all().map((r) => ({
+    ...r,
+    items: JSON.parse(r.items_json)
   }));
   return res.json({ orders: rows });
 });
 
 app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
-  const allowed = ['pending', 'preparing', 'completed', 'cancelled'];
   const status = String(req.body?.status || '');
-  if (!allowed.includes(status)) {
+  if (!['pending', 'preparing', 'completed', 'cancelled'].includes(status)) {
     return res.status(400).json({ error: 'Invalid status' });
   }
   const info = db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, Number(req.params.id));
-  if (info.changes === 0) return res.status(404).json({ error: 'Order not found' });
-  return res.json({ ok: true, status });
+  return info.changes ? res.json({ ok: true, status }) : res.status(404).json({ error: 'Order not found' });
 });
 
-// Serve standalone admin dashboard only from this service
-app.use(express.static(path.join(__dirname, 'public')));
+const publicDir = path.join(__dirname, 'public');
+app.use(express.static(publicDir));
+app.get('/admin.html', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
 
-app.listen(PORT, () => {
-  console.log(`Kamwe Kamwe API running on port ${PORT}`);
-});
+app.listen(PORT, () => console.log(`Kamwe Kamwe API listening on port ${PORT}`));
