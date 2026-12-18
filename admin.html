@@ -19,7 +19,7 @@
 </head>
 <body>
   <header>
-    <strong>Kamwe Kamwe Hotel &amp; Spa — Staff Console</strong>
+    <strong>Kamwe Kamwe Hotel &amp; Spa - Staff Console</strong>
     <button id="logoutBtn" class="hidden" type="button">Lock</button>
   </header>
   <main>
@@ -33,7 +33,7 @@
     </section>
 
     <section id="dashBox" class="card hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
         <h2>Live Guest Orders &amp; Bookings</h2>
         <button id="refreshBtn" type="button">Refresh</button>
       </div>
@@ -64,7 +64,7 @@
 
     async function loadOrders() {
       const res = await fetch('/api/admin/orders', {
-        headers: { Authorization: `Bearer ${getToken()}` }
+        headers: { Authorization: 'Bearer ' + getToken() }
       });
       if (res.status === 401) {
         sessionStorage.removeItem(STORAGE_KEY);
@@ -72,22 +72,20 @@
         return;
       }
       const data = await res.json();
-      ordersBody.innerHTML = (data.orders || []).map((o) => `
-        <tr>
-          <td>${o.id}</td>
-          <td>${o.guest_name}<br><small>${o.phone}</small></td>
-          <td>${o.room_or_table}</td>
-          <td>${o.service_type}</td>
-          <td>${Number(o.total_ugx).toLocaleString()}</td>
-          <td>
-            <select data-id="${o.id}" class="statusSelect">
-              ${['pending', 'preparing', 'completed', 'cancelled'].map((s) =>
-                `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`
-              ).join('')}
-            </select>
-          </td>
-        </tr>
-      `).join('');
+      ordersBody.innerHTML = (data.orders || []).map((o) =>
+        '<tr>' +
+          '<td>' + o.id + '</td>' +
+          '<td>' + o.guest_name + '<br><small>' + o.phone + '</small></td>' +
+          '<td>' + o.room_or_table + '</td>' +
+          '<td>' + o.service_type + '</td>' +
+          '<td>' + Number(o.total_ugx).toLocaleString() + '</td>' +
+          '<td><select data-id="' + o.id + '" class="statusSelect">' +
+            ['pending', 'preparing', 'completed', 'cancelled'].map((s) =>
+              '<option value="' + s + '"' + (o.status === s ? ' selected' : '') + '>' + s + '</option>'
+            ).join('') +
+          '</select></td>' +
+        '</tr>'
+      ).join('');
     }
 
     function syncUi() {
@@ -119,11 +117,11 @@
 
     ordersBody.addEventListener('change', async (e) => {
       if (!e.target.classList.contains('statusSelect')) return;
-      await fetch(`/api/admin/orders/${e.target.dataset.id}`, {
+      await fetch('/api/admin/orders/' + e.target.dataset.id, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${getToken()}`
+          Authorization: 'Bearer ' + getToken()
         },
         body: JSON.stringify({ status: e.target.value })
       });
