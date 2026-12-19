@@ -9,37 +9,35 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1c1b;--card:#182a28;--ink:#e6f0ee;--mute:#9db3af;--accent:#5cc7b6;--on:#08201d;--line:#2c4441;color-scheme:dark}}
 :root[data-theme="dark"]{--bg:#0f1c1b;--card:#182a28;--ink:#e6f0ee;--mute:#9db3af;--accent:#5cc7b6;--on:#08201d;--line:#2c4441;color-scheme:dark}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+body{margin:0;background:linear-gradient(160deg,#ffffff 0%,#e8f4ff 50%,#cfe8ff 100%) fixed;color:var(--ink);font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+body.dark{background:linear-gradient(160deg,#0b1320 0%,#12233d 55%,#0e1b2e 100%) fixed;color:#e6eef8;--card:#142238;--ink:#e6eef8;--mute:#9fb2c8;--line:#294163}
 main{max-width:30rem;margin:auto;padding:1.25rem 1.25rem 6rem}
-h1{font:600 1.8rem/1.2 Georgia,serif;margin:0 0 .75rem;text-align:center}
+h1{background:linear-gradient(135deg,#14213d,#1f4e8c);color:#fff;border-radius:999px;padding:.7rem 1.25rem;margin:0 0 .75rem;text-align:center;font:600 1.8rem/1.2 Georgia,serif}
 p{margin:.35rem 0;color:var(--mute)}
 nav{display:flex;gap:.4rem;margin:1.25rem 0;flex-wrap:nowrap;overflow-x:auto;padding-bottom:.35rem;scrollbar-width:none}
 nav::-webkit-scrollbar{display:none}
 button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:.5rem;padding:.55rem .8rem;cursor:pointer}
 nav button{flex:0 0 auto;border-radius:999px;padding:.55rem 1.1rem;white-space:nowrap;border-width:2px;border-color:#1f4e8c;background:#e8f1fb;color:#14213d;font-weight:600}
+body.dark nav button{background:#182b47;color:#dbeafe;border-color:#3b6998}
 button[aria-pressed="true"],.go{background:var(--accent);color:var(--on);border-color:var(--accent)}
 ul{list-style:none;padding:0;margin:0}
-li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.8rem;border:1px solid #bcd6f2;border-left:6px solid #1f4e8c;border-radius:1.5rem;background:#fff;margin-bottom:.6rem;box-shadow:0 2px 8px rgba(20,33,61,.07);flex-wrap:wrap;position:relative}
+li{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.8rem;border:1px solid #bcd6f2;border-left:6px solid #1f4e8c;border-radius:1.5rem;background:var(--card);margin-bottom:.6rem;box-shadow:0 2px 8px rgba(20,33,61,.07);flex-wrap:wrap;position:relative}
 li:nth-child(3n+2):not(.cat){border-left-color:#0f766e}
 li:nth-child(3n):not(.cat){border-left-color:#b45309}
 li small{display:block;color:var(--mute)}
 li.cat{border:0;box-shadow:none;background:transparent;padding:.75rem 0 0;margin-bottom:.4rem}
 .cat h2{font:600 1.2rem Georgia,serif;margin:0;color:#1f4e8c}
-#log{margin-top:1.5rem}
+body.dark .cat h2{color:#93c5fd}
 .go{background:linear-gradient(135deg,#14213d,#1f4e8c);color:#fff;border:0;border-radius:.35rem;font-size:.9rem}
-.pic{flex:none;width:4.5rem;height:4.5rem;display:grid;place-items:center;border:1px dashed var(--line);border-radius:.5rem;overflow:hidden;font-size:.75rem;text-align:center;cursor:pointer;position:relative}
+.pic{flex:none;width:4.5rem;height:4.5rem;display:grid;place-items:center;border:1px dashed var(--line);border-radius:.5rem;overflow:hidden;font-size:.75rem;text-align:center;cursor:pointer;position:relative;background:#e8f1fb;color:#14213d}
 .pic img{width:100%;height:100%;object-fit:cover}
-.pic input{position:absolute;inset:0;opacity:0;cursor:pointer}
 li>div{flex:1}
-.big li{flex-direction:column;align-items:stretch}
-.big .pic{width:100%;height:12rem}
-select,input:not([type=file]){font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:.45rem;background:#fff;color:var(--ink);max-width:100%}
-#pay{margin-top:1rem;background:#fff;border:1px solid var(--line);border-radius:.75rem;padding:.85rem}
-summary{cursor:pointer;font-weight:600}
-dialog{border:0;border-radius:.75rem;padding:1.5rem;max-width:22rem;text-align:center;background:#fff;color:var(--ink)}
+select,input:not([type=file]){font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:.45rem;background:var(--card);color:var(--ink);max-width:100%}
+#pay{margin-top:1rem;background:var(--card);border:1px solid var(--line);border-radius:.75rem;padding:.85rem}
+dialog{border:0;border-radius:.75rem;padding:1.5rem;max-width:22rem;text-align:center;background:var(--card);color:var(--ink)}
 dialog::backdrop{background:#14213dcc}
-dialog button{display:block;width:100%;margin:.45rem 0}
 .menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+@media (max-width:460px){.menu{grid-template-columns:1fr}}
 .menu li{flex-direction:column;align-items:stretch;justify-content:flex-start;margin:0;gap:.5rem;overflow-wrap:anywhere;text-align:center}
 .menu li>div{flex:0 0 auto;width:100%}
 .menu li.cat{grid-column:1/-1;text-align:left}
@@ -53,13 +51,368 @@ dialog button{display:block;width:100%;margin:.45rem 0}
 #dish{font-size:6rem;line-height:1;animation:pop .5s ease-out}
 @keyframes pop{from{transform:scale(.4) rotate(-15deg);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:reduce){#dish{animation:none}}
-#top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:#ffffffb3;backdrop-filter:blur(6px);padding:.5rem 0 .75rem}
-#top input{width:100%;font-size:1rem;padding:.7rem .9rem;border:2px solid #1f4e8c;border-radius:2rem}
+#top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:#ffffffc7;backdrop-filter:blur(6px);padding:.5rem 0 .75rem;display:flex;gap:.45rem;align-items:center}
+body.dark #top{background:#0e1b2ec7}
+#top input{flex:1;min-width:0;font-size:1rem;padding:.7rem .9rem;border:2px solid #1f4e8c;border-radius:2rem;background:var(--card);color:var(--ink)}
 .nm{display:block;font:400 clamp(1.8rem,8vw,2.4rem)/1.1 'Great Vibes','Brush Script MT',cursive;color:#fde68a;text-shadow:0 2px 10px #0006}
 .sub{display:block;margin-top:.1rem;font:500 .7rem/1.2 Cinzel,Georgia,serif;letter-spacing:.3em;text-transform:uppercase;color:#fff}
 .sub::before,.sub::after{content:"✦";margin:0 .5rem;color:#fde68a;font-size:.65rem}
-body{background:linear-gradient(160deg,#ffffff 0%,#e8f4ff 50%,#cfe8ff 100%) fixed;min-height:100vh}
-body h1{background:linear-gradient(135deg,#14213d,#1f4e8c);color:#fff;border-radius:999px;padding:.7rem 1.25rem}
 button[aria-label^="Favourite"]{position:absolute;top:.45rem;right:.45rem;width:2rem;height:2rem;padding:0;border-radius:50%;display:grid;place-items:center;line-height:1;font-size:1.1rem;background:#fff;color:#1f4e8c;border:1px solid #1f4e8c;box-shadow:0 1px 4px #0003;z-index:2}
 #photo{max-width:96vw;padding:.75rem;background:#111;color:#fff}
-#photo img{display:block;max-width:100%;max-height:78vh;margin:auto;object-fit:contain;border-radius:.5rem;cursor:zoom-
+#photo img{display:block;max-width:100%;max-height:78vh;margin:auto;object-fit:contain;border-radius:.5rem;cursor:zoom-out}
+.bag{display:grid;gap:.5rem;margin-top:.75rem}
+.sync-bar{display:flex;justify-content:space-between;align-items:center;gap:.5rem;font-size:.82rem;color:var(--mute);margin-bottom:.65rem}
+.err{color:#dc2626;font-weight:600}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500&family=Great+Vibes&display=swap" rel="stylesheet">
+</head>
+<body>
+<div id="splash" aria-hidden="true">
+  <div id="dish">🍽️</div>
+  <h2>Kamwe Kamwe Hotel &amp; Spa</h2>
+  <p>Loading live kitchen menu…</p>
+</div>
+
+<main>
+  <div id="top">
+    <input id="search" type="search" placeholder="🔍 Search meals, drinks, rooms" aria-label="Search menu">
+    <button type="button" id="themeBtn" title="Toggle theme">🌓</button>
+  </div>
+
+  <h1><span class="nm">Kamwe Kamwe</span><span class="sub">Hotel &amp; Spa</span></h1>
+
+  <div class="sync-bar">
+    <span id="syncStatus">Syncing live menu…</span>
+    <button type="button" id="syncBtn">Refresh</button>
+  </div>
+
+  <nav id="filters" aria-label="Menu sections"></nav>
+  <ul id="list" class="menu"></ul>
+
+  <section id="pay">
+    <h2 style="margin:0 0 .5rem;font:600 1.15rem Georgia,serif">Order Bag &amp; Guest Checkout</h2>
+    <ul id="bagList" style="margin-bottom:.6rem"></ul>
+    <form id="orderForm" class="bag">
+      <input id="guestName" required placeholder="Your name">
+      <input id="guestPhone" required placeholder="Phone / WhatsApp">
+      <input id="roomOrTable" required placeholder="Room or table number">
+      <select id="serviceType">
+        <option value="Room service">Room service</option>
+        <option value="Restaurant table">Restaurant table</option>
+        <option value="Takeaway">Takeaway</option>
+      </select>
+      <input id="orderNotes" placeholder="Notes (optional)">
+      <button type="submit" class="go" id="placeOrderBtn">Place Order (UGX 0)</button>
+    </form>
+    <p id="orderMsg" role="status"></p>
+  </section>
+</main>
+
+<dialog id="photo">
+  <img id="photoImg" alt="">
+  <button type="button" id="photoClose" style="margin-top:.75rem;width:100%">Close</button>
+</dialog>
+
+<script>
+(() => {
+  const API_BASE = 'https://kamwe-kamwe-api.onrender.com';
+  const POLL_MS = 15000;
+  const CACHE_KEY = 'kamwe_customer_menu_v2';
+  const FAV_KEY = 'kamwe_favs_v1';
+  const THEME_KEY = 'kamwe_customer_theme';
+
+  let liveMenu = [];
+  let activeSection = 'All';
+  let bag = [];
+  let lastSig = '';
+  let activeController = null;
+  let isSyncing = false;
+
+  const esc = (s) =>
+    String(s ?? '').replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+
+  const resolvePhoto = (u, v = '') => {
+    if (!u || typeof u !== 'string') return '';
+    const base = /^https?:\/\//i.test(u)
+      ? u
+      : `${API_BASE}${u.startsWith('/') ? '' : '/'}${u}`;
+    if (!v) return base;
+    return `${base}${base.includes('?') ? '&' : '?'}v=${encodeURIComponent(v)}`;
+  };
+
+  const getFavs = () => {
+    try { return new Set(JSON.parse(localStorage.getItem(FAV_KEY) || '[]')); } catch { return new Set(); }
+  };
+  const saveFavs = (set) => {
+    try { localStorage.setItem(FAV_KEY, JSON.stringify([...set])); } catch {}
+  };
+
+  function applyTheme(dark) {
+    document.body.classList.toggle('dark', Boolean(dark));
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch {}
+  }
+
+  function normalizeItems(raw) {
+    return (Array.isArray(raw) ? raw : [])
+      .filter((d) => d && d.available !== 0 && d.available !== false)
+      .map((d) => {
+        const rawPhoto = typeof d.photo_url === 'string' ? d.photo_url.trim() : '';
+        const versionTag = rawPhoto ? `${rawPhoto.split('/').pop()}#${d.price_ugx ?? 0}` : `${d.price_ugx ?? 0}`;
+        return {
+          id: Number(d.id),
+          section: String(d.section || 'Main meals').trim() || 'Main meals',
+          name: String(d.name || '').trim(),
+          price_ugx: Math.max(0, Number(d.price_ugx) || 0),
+          description: String(d.description || '').trim(),
+          raw_photo: rawPhoto,
+          photo_url: resolvePhoto(rawPhoto, versionTag)
+        };
+      })
+      .filter((d) => d.name.length > 0);
+  }
+
+  function buildSignature(items) {
+    return JSON.stringify(
+      items.map((d) => [d.id, d.section, d.name, d.price_ugx, d.description, d.raw_photo])
+    );
+  }
+
+  function renderFilters() {
+    const sections = ['All', ...new Set(liveMenu.map((d) => d.section))];
+    if (!sections.includes(activeSection)) activeSection = 'All';
+    const nav = document.getElementById('filters');
+    nav.innerHTML = sections.map((sec) =>
+      `<button type="button" data-sec="${esc(sec)}" aria-pressed="${String(activeSection === sec)}">${esc(sec)}</button>`
+    ).join('');
+    nav.querySelectorAll('button').forEach((btn) => {
+      btn.onclick = () => {
+        activeSection = btn.dataset.sec;
+        renderFilters();
+        renderMenu();
+      };
+    });
+  }
+
+  function renderMenu() {
+    const q = document.getElementById('search').value.trim().toLowerCase();
+    const favs = getFavs();
+    const filtered = liveMenu.filter((d) => {
+      if (activeSection !== 'All' && d.section !== activeSection) return false;
+      if (!q) return true;
+      return [d.name, d.section, d.description].join(' ').toLowerCase().includes(q);
+    });
+
+    const ul = document.getElementById('list');
+    if (!filtered.length) {
+      ul.innerHTML = '<li class="cat"><h2>No dishes available right now</h2></li>';
+      return;
+    }
+
+    const grouped = new Map();
+    for (const d of filtered) {
+      if (!grouped.has(d.section)) grouped.set(d.section, []);
+      grouped.get(d.section).push(d);
+    }
+
+    const html = [];
+    for (const [sec, items] of grouped.entries()) {
+      html.push(`<li class="cat"><h2>${esc(sec)}</h2></li>`);
+      for (const d of items) {
+        const isFav = favs.has(d.id);
+        html.push(`
+          <li data-dish-id="${d.id}">
+            <button type="button" aria-label="Favourite ${esc(d.name)}" data-fav="${d.id}">${isFav ? '♥' : '♡'}</button>
+            <div class="pic" data-zoom="${esc(d.photo_url)}">
+              ${d.photo_url ? `<img src="${esc(d.photo_url)}" alt="${esc(d.name)}" loading="lazy">` : 'No photo'}
+            </div>
+            <div>
+              <strong>${esc(d.name)}</strong>
+              <small>UGX ${d.price_ugx.toLocaleString('en-US')}</small>
+              ${d.description ? `<small>${esc(d.description)}</small>` : ''}
+            </div>
+            <button type="button" class="go" data-add="${d.id}">Add</button>
+          </li>
+        `);
+      }
+    }
+    ul.innerHTML = html.join('');
+
+    ul.querySelectorAll('img').forEach((img) => {
+      img.onerror = () => {
+        const box = img.closest('.pic');
+        if (box) box.textContent = 'No photo';
+      };
+    });
+
+    ul.querySelectorAll('[data-fav]').forEach((b) => {
+      b.onclick = () => {
+        const id = Number(b.dataset.fav);
+        const set = getFavs();
+        if (set.has(id)) set.delete(id); else set.add(id);
+        saveFavs(set);
+        renderMenu();
+      };
+    });
+
+    ul.querySelectorAll('[data-zoom]').forEach((el) => {
+      el.onclick = () => {
+        const src = el.dataset.zoom;
+        if (!src) return;
+        const dlgImg = document.getElementById('photoImg');
+        dlgImg.src = src;
+        dlgImg.alt = el.closest('li')?.querySelector('strong')?.textContent || 'Dish photo';
+        document.getElementById('photo').showModal();
+      };
+    });
+
+    ul.querySelectorAll('[data-add]').forEach((b) => {
+      b.onclick = () => {
+        const dish = liveMenu.find((x) => x.id === Number(b.dataset.add));
+        if (!dish) return;
+        bag.push({ id: dish.id, item: dish.name, cost: dish.price_ugx });
+        renderBag();
+      };
+    });
+  }
+
+  function renderBag() {
+    const bagList = document.getElementById('bagList');
+    const total = bag.reduce((s, i) => s + (Number(i.cost) || 0), 0);
+    bagList.innerHTML = bag.length
+      ? bag.map((i, idx) => `
+          <li>
+            <div><strong>${esc(i.item)}</strong><small>UGX ${Number(i.cost).toLocaleString('en-US')}</small></div>
+            <button type="button" data-rm="${idx}">Remove</button>
+          </li>
+        `).join('')
+      : '<li class="cat"><small>Bag is empty. Tap + Add on any dish.</small></li>';
+
+    bagList.querySelectorAll('[data-rm]').forEach((b) => {
+      b.onclick = () => {
+        bag.splice(Number(b.dataset.rm), 1);
+        renderBag();
+      };
+    });
+    document.getElementById('placeOrderBtn').textContent = `Place Order (UGX ${total.toLocaleString('en-US')})`;
+  }
+
+  async function syncMenu(force = false) {
+    if (isSyncing && !force) return;
+    isSyncing = true;
+    if (activeController) activeController.abort();
+    activeController = new AbortController();
+
+    const status = document.getElementById('syncStatus');
+    const syncBtn = document.getElementById('syncBtn');
+    syncBtn.disabled = true;
+
+    try {
+      const res = await fetch(`${API_BASE}/api/menu?_=${Date.now()}`, {
+        cache: 'no-store',
+        signal: activeController.signal
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json().catch(() => ({}));
+      const items = normalizeItems(data.items);
+      const sig = buildSignature(items);
+
+      if (force || sig !== lastSig) {
+        lastSig = sig;
+        liveMenu = items;
+        try { localStorage.setItem(CACHE_KEY, JSON.stringify(items)); } catch {}
+        renderFilters();
+        renderMenu();
+        document.dispatchEvent(new CustomEvent('kamwe:menu-updated', { detail: { items } }));
+      }
+      status.className = '';
+      status.textContent = `Live menu synced (${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })})`;
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        status.className = 'err';
+        status.textContent = 'Offline / showing cached menu';
+      }
+    } finally {
+      isSyncing = false;
+      syncBtn.disabled = false;
+      document.getElementById('splash').classList.add('gone');
+    }
+  }
+
+  try { applyTheme(localStorage.getItem(THEME_KEY) === 'dark'); } catch {}
+  document.getElementById('themeBtn').onclick = () => applyTheme(!document.body.classList.contains('dark'));
+  document.getElementById('search').oninput = () => renderMenu();
+  document.getElementById('syncBtn').onclick = () => syncMenu(true);
+  document.getElementById('photoClose').onclick = () => document.getElementById('photo').close();
+
+  document.getElementById('orderForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById('orderMsg');
+    const btn = document.getElementById('placeOrderBtn');
+    if (!bag.length) {
+      msg.className = 'err';
+      msg.textContent = 'Add at least one dish first.';
+      return;
+    }
+
+    const total = bag.reduce((s, i) => s + (Number(i.cost) || 0), 0);
+    btn.disabled = true;
+    msg.className = '';
+    msg.textContent = 'Sending order to kitchen…';
+
+    try {
+      const res = await fetch(`${API_BASE}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          guest_name: document.getElementById('guestName').value.trim(),
+          phone: document.getElementById('guestPhone').value.trim(),
+          room_or_table: document.getElementById('roomOrTable').value.trim(),
+          service_type: document.getElementById('serviceType').value,
+          items: bag,
+          total_ugx: total,
+          notes: document.getElementById('orderNotes').value.trim()
+        })
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || 'Could not place order.');
+      bag = [];
+      renderBag();
+      e.target.reset();
+      msg.className = '';
+      msg.textContent = `Order #${out.id} sent to kitchen!`;
+    } catch (err) {
+      msg.className = 'err';
+      msg.textContent = err.message || 'Could not place order.';
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  try {
+    const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+    if (Array.isArray(cached) && cached.length) {
+      liveMenu = normalizeItems(cached);
+      lastSig = buildSignature(liveMenu);
+      renderFilters();
+      renderMenu();
+    }
+  } catch {}
+
+  renderBag();
+  syncMenu(true);
+
+  setInterval(() => {
+    if (document.visibilityState === 'visible') syncMenu(false);
+  }, POLL_MS);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncMenu(false);
+  });
+  window.addEventListener('focus', () => syncMenu(false));
+})();
+</script>
+</body>
+</html>
