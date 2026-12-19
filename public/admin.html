@@ -1,141 +1,148 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="robots" content="noindex, nofollow" />
-  <title>Kamwe Kamwe Staff Dashboard</title>
-  <style>
-    body { font-family: system-ui, sans-serif; margin: 0; background: #0f172a; color: #f8fafc; }
-    header { display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; background: #14213d; }
-    main { max-width: 1000px; margin: 24px auto; padding: 0 16px; }
-    .card { background: #1e293b; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
-    input, select, button { padding: 10px 12px; border-radius: 8px; border: 1px solid #334155; font-size: 14px; }
-    button { background: #1f4e8c; color: #fff; cursor: pointer; border: none; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; }
-    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; font-size: 14px; }
-    .hidden { display: none; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kamwe Kamwe Hotel &amp; Spa — Admin</title>
+<style>
+:root{--bg:#eef3f1;--card:#fff;--ink:#132b2a;--mute:#566b69;--accent:#1f4e8c;--on:#fff;--line:#bcd6f2;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(160deg,#ffffff 0%,#e8f4ff 50%,#cfe8ff 100%) fixed;color:var(--ink);font:16px/1.5 system-ui,sans-serif;min-height:100vh}
+body.dark{background:linear-gradient(160deg,#0b1320 0%,#12233d 55%,#0e1b2e 100%) fixed;color:#e6eef8;--card:#142238;--ink:#e6eef8;--mute:#9fb2c8;--line:#294163}
+main{max-width:44rem;margin:auto;padding:1.1rem 1rem 5rem}
+h1{background:linear-gradient(135deg,#14213d,#1f4e8c);color:#fff;border-radius:999px;padding:.75rem 1.25rem;margin:0 0 .75rem;text-align:center;font:600 1.8rem/1.2 Georgia,serif}
+.nm{display:block;font:400 clamp(1.8rem,8vw,2.5rem)/1.1 'Great Vibes','Brush Script MT',cursive;color:#fde68a;text-shadow:0 2px 10px #0006}
+.sub{display:block;margin-top:.1rem;font:500 .72rem/1.2 Cinzel,Georgia,serif;letter-spacing:.3em;text-transform:uppercase;color:#fff}
+.sub::before,.sub::after{content:"✦";margin:0 .5rem;color:#fde68a;font-size:.65rem}
+#top{position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:#ffffffc7;backdrop-filter:blur(8px);padding:.5rem 0 .65rem;display:flex;gap:.45rem;align-items:center}
+body.dark #top{background:#0e1b2ec7}
+#top input{flex:1;min-width:0;font-size:1rem;padding:.65rem .95rem;border:2px solid #1f4e8c;border-radius:2rem;background:var(--card);color:var(--ink)}
+nav{display:flex;gap:.45rem;margin:.85rem 0 1rem;flex-wrap:nowrap;overflow-x:auto;padding-bottom:.35rem;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:0 0 auto;border-radius:999px;padding:.55rem 1.05rem;white-space:nowrap;border:2px solid #1f4e8c;background:#e8f1fb;color:#14213d;font-weight:600;cursor:pointer}
+body.dark nav button{background:#182b47;color:#dbeafe;border-color:#3b6998}
+nav button[aria-pressed="true"]{background:linear-gradient(135deg,#14213d,#1f4e8c);color:#fff;border-color:#14213d}
+button,select,input{font:inherit}
+button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:.65rem;padding:.5rem .8rem;cursor:pointer;font-weight:600}
+button.go{background:linear-gradient(135deg,#14213d,#1f4e8c);color:#fff;border:0}
+button.ok{background:#0f766e;color:#fff;border:0}
+button.warn{background:#b45309;color:#fff;border:0}
+button.bad{background:#b91c1c;color:#fff;border:0}
+button:disabled{opacity:.55;cursor:not-allowed}
+.card{background:var(--card);border:1px solid var(--line);border-left:6px solid #1f4e8c;border-radius:1.4rem;padding:1rem;margin-bottom:.8rem;box-shadow:0 2px 10px rgba(20,33,61,.07)}
+.card:nth-child(3n+2){border-left-color:#0f766e}
+.card:nth-child(3n){border-left-color:#b45309}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.55rem;margin-bottom:.85rem}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:1.1rem;padding:.7rem .8rem;text-align:center}
+.stat strong{display:block;font-size:1.15rem}
+.stat small{color:var(--mute);font-size:.78rem}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem}
+@media (max-width:520px){.grid{grid-template-columns:1fr}}
+.dish{background:var(--card);border:1px solid var(--line);border-left:6px solid #0f766e;border-radius:1.35rem;padding:.85rem;display:flex;flex-direction:column;gap:.55rem;box-shadow:0 2px 8px rgba(20,33,61,.06)}
+.dish.off{opacity:.72;border-left-color:#b45309}
+.pic{width:6.2rem;height:6.2rem;border-radius:50%;object-fit:cover;margin:0 auto;border:2px solid var(--line);background:#e8f1fb;cursor:pointer}
+.row{display:flex;gap:.45rem;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 auto}
+.row .fit{flex:0 0 auto}
+input:not([type=file]),select,textarea{width:100%;padding:.52rem .7rem;border:1px solid var(--line);border-radius:.65rem;background:var(--card);color:var(--ink)}
+label.lbl{display:grid;gap:.25rem;font-size:.85rem;font-weight:600}
+.pill{display:inline-block;padding:.15rem .55rem;border-radius:999px;font-size:.76rem;font-weight:700;background:#e8f1fb;color:#14213d}
+.pill.pending{background:#fef3c7;color:#92400e}
+.pill.preparing{background:#dbeafe;color:#1e40af}
+.pill.completed{background:#ccfbf1;color:#0f766e}
+.pill.cancelled{background:#fee2e2;color:#991b1b}
+#status{text-align:center;font-weight:600;min-height:1.4rem}
+.err{color:#ef4444}
+dialog{border:0;border-radius:1rem;padding:.85rem;max-width:95vw;background:#111;color:#fff}
+dialog img{display:block;max-width:88vw;max-height:78vh;border-radius:.65rem;object-fit:contain}
+dialog::backdrop{background:#14213dcc}
+#preview{display:none;width:5.5rem;height:5.5rem;border-radius:50%;object-fit:cover;border:2px solid #1f4e8c}
+</style>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500&family=Great+Vibes&display=swap" rel="stylesheet">
 </head>
 <body>
-  <header>
-    <strong>Kamwe Kamwe Hotel &amp; Spa — Staff Console</strong>
-    <button id="logoutBtn" class="hidden" type="button">Lock</button>
-  </header>
-  <main>
-    <section id="loginBox" class="card">
-      <h2>Staff Sign In</h2>
-      <form id="loginForm">
-        <input id="passcode" type="password" placeholder="Enter staff passcode" required />
-        <button type="submit">Unlock Dashboard</button>
-      </form>
-      <p id="loginError" style="color:#fca5a5;"></p>
-    </section>
+<main>
+  <div id="top">
+    <input id="search" type="search" placeholder="🔍 Search orders, guests, phones, dishes" aria-label="Search admin dashboard">
+    <button type="button" id="themeBtn" class="fit" title="Toggle theme">🌓</button>
+    <button type="button" id="refreshBtn" class="fit" hidden>↻</button>
+    <button type="button" id="logoutBtn" class="fit bad" hidden>Exit</button>
+  </div>
 
-    <section id="dashBox" class="card hidden">
-      <div style="display:flex; justify-content:space-between; align-items:center;">
-        <h2>Live Guest Orders &amp; Bookings</h2>
-        <button id="refreshBtn" type="button">Refresh</button>
+  <h1><span class="nm">Kamwe Kamwe</span><span class="sub">Admin Concierge</span></h1>
+  <p id="status" role="status">Sign in to manage orders, menu &amp; photos.</p>
+
+  <section class="card" id="loginCard">
+    <h2 style="margin:0 0 .5rem">Staff Sign In</h2>
+    <form id="loginForm" class="row">
+      <input id="passcode" type="password" placeholder="Admin passcode" required autocomplete="current-password">
+      <button type="submit" class="go fit">Unlock</button>
+    </form>
+  </section>
+
+  <div id="app" hidden>
+    <nav id="tabs">
+      <button type="button" data-tab="orders" aria-pressed="true">Orders</button>
+      <button type="button" data-tab="menu" aria-pressed="false">Food &amp; Photos</button>
+      <button type="button" data-tab="add" aria-pressed="false">+ Add Dish</button>
+      <button type="button" data-tab="tools" aria-pressed="false">Hotel Tools</button>
+    </nav>
+
+    <div class="stats">
+      <div class="stat"><strong id="stOrders">0</strong><small>Total orders</small></div>
+      <div class="stat"><strong id="stActive">0</strong><small>Active queue</small></div>
+      <div class="stat"><strong id="stRev">UGX 0</strong><small>Order total</small></div>
+    </div>
+
+    <section id="tab-orders">
+      <div class="card">
+        <div class="row">
+          <select id="statusFilter" aria-label="Filter orders by status">
+            <option value="all">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="preparing">Preparing</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <button type="button" id="exportCsvBtn" class="ok fit">Export CSV</button>
+        </div>
       </div>
-      <table>
-        <thead>
-          <tr>
-            <th>#</th>
-            <th>Guest</th>
-            <th>Room/Table</th>
-            <th>Type</th>
-            <th>Total (UGX)</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody id="ordersBody"></tbody>
-      </table>
+      <div id="ordersBox"></div>
     </section>
-  </main>
 
-  <script>
-    const STORAGE_KEY = 'kamwe_admin_token';
-    const loginBox = document.getElementById('loginBox');
-    const dashBox = document.getElementById('dashBox');
-    const logoutBtn = document.getElementById('logoutBtn');
-    const ordersBody = document.getElementById('ordersBody');
+    <section id="tab-menu" hidden>
+      <div id="menuBox" class="grid"></div>
+    </section>
 
-    function getToken() { return sessionStorage.getItem(STORAGE_KEY) || ''; }
-
-    async function loadOrders() {
-      const res = await fetch('/api/admin/orders', {
-        headers: { Authorization: `Bearer ${getToken()}` }
-      });
-      if (res.status === 401) {
-        sessionStorage.removeItem(STORAGE_KEY);
-        syncUi();
-        return;
-      }
-      const data = await res.json();
-      ordersBody.innerHTML = (data.orders || []).map((o) => `
-        <tr>
-          <td>${o.id}</td>
-          <td>${o.guest_name}<br><small>${o.phone}</small></td>
-          <td>${o.room_or_table}</td>
-          <td>${o.service_type}</td>
-          <td>${Number(o.total_ugx).toLocaleString()}</td>
-          <td>
-            <select data-id="${o.id}" class="statusSelect">
-              ${['pending', 'preparing', 'completed', 'cancelled'].map((s) =>
-                `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`
-              ).join('')}
+    <section id="tab-add" hidden>
+      <form id="addDishForm" class="card">
+        <h2 style="margin:0 0 .65rem">Add Dish &amp; Local Photo</h2>
+        <div class="grid">
+          <label class="lbl">Dish name<input id="dishName" required placeholder="e.g. Chicken luwombo"></label>
+          <label class="lbl">Section
+            <select id="dishSection">
+              <option>Breakfast</option>
+              <option selected>Main meals</option>
+              <option>Drinks</option>
+              <option>Desserts</option>
             </select>
-          </td>
-        </tr>
-      `).join('');
-    }
+          </label>
+          <label class="lbl">Price (UGX)<input id="dishPrice" type="number" min="0" step="500" required placeholder="35000"></label>
+          <label class="lbl">Description<input id="dishDesc" placeholder="Short guest description"></label>
+        </div>
+        <div class="row" style="margin-top:.75rem">
+          <label class="lbl">Local image (JPEG/PNG/WebP, max 5MB)<input id="dishPhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          <img id="preview" alt="Dish preview" class="fit">
+        </div>
+        <div style="margin-top:.85rem">
+          <button type="submit" id="addDishBtn" class="go">Save dish to menu</button>
+        </div>
+      </form>
+    </section>
 
-    function syncUi() {
-      const authed = Boolean(getToken());
-      loginBox.classList.toggle('hidden', authed);
-      dashBox.classList.toggle('hidden', !authed);
-      logoutBtn.classList.toggle('hidden', !authed);
-      if (authed) loadOrders();
-    }
-
-    document.getElementById('loginForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const passcode = document.getElementById('passcode').value;
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode })
-      });
-      if (!res.ok) {
-        document.getElementById('loginError').textContent = 'Invalid passcode.';
-        return;
-      }
-      const { token } = await res.json();
-      sessionStorage.setItem(STORAGE_KEY, token);
-      document.getElementById('passcode').value = '';
-      document.getElementById('loginError').textContent = '';
-      syncUi();
-    });
-
-    ordersBody.addEventListener('change', async (e) => {
-      if (!e.target.classList.contains('statusSelect')) return;
-      await fetch(`/api/admin/orders/${e.target.dataset.id}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${getToken()}`
-        },
-        body: JSON.stringify({ status: e.target.value })
-      });
-    });
-
-    document.getElementById('refreshBtn').addEventListener('click', loadOrders);
-    logoutBtn.addEventListener('click', () => {
-      sessionStorage.removeItem(STORAGE_KEY);
-      syncUi();
-    });
-
-    syncUi();
-  </script>
-</body>
-</html>
+    <section id="tab-tools" hidden>
+      <div class="card">
+        <h2 style="margin:0 0 .5rem">Front Desk Payment Notes (Device)</h2>
+        <div class="grid">
+          <label class="lbl">MTN Merchant / Number<input id="mtnNum" placeholder="e.g. 077..."></label>
+          <label class="lbl">Airtel Merchant / Number<input id="airtelNum" placeholder="e.g. 070..."></label>
