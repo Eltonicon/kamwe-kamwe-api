@@ -40,11 +40,10 @@ const ALLOWED_ORIGINS = [
 
 app.use(cors({
   origin(origin, cb) {
-        return cb(null, false);
-    return cb(new Error('Origin not allowed'));
+    if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
+    return cb(null, false);
   }
 }));
-app.use(express.json({ limit: '256kb' }));
 
 function signToken(payload) {
   const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
