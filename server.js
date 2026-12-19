@@ -402,6 +402,10 @@ function updateMenuItem(req, res) {
     if (!name) return res.status(400).json({ error: 'Item name cannot be empty.' });
 
     const category =
+      const publicDir = path.join(__dirname, 'public');
+if (fs.existsSync(publicDir)) {
+  app.use(express.static(publicDir, { extensions: ['html'] }));
+}
       body.category !== undefined ? String(body.category || '').trim() || existing.category : existing.category;
     const section =
       body.section !== undefined ? String(body.section || '').trim() || existing.section : existing.section;
