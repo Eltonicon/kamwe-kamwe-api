@@ -18,6 +18,8 @@ process.on('unhandledRejection', (err) => {
 });
 
 const app = express();
+app.disable('etag');
+
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_SSE_CLIENTS = 200;
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
@@ -73,9 +75,17 @@ db.exec(`
     description TEXT DEFAULT '',
     photo_url TEXT DEFAULT '',
     available INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+
+// Safe migration if upgrading an older menu_items table without updated_at
+try {
+  db.exec(`ALTER TABLE menu_items ADD COLUMN updated_at TEXT NOT NULL DEFAULT (datetime('now'))`);
+} catch {
+  // Column already exists
+}
 
 const ALLOWED_ORIGINS = new Set([
   'https://kamwe-kamwe-api.onrender.com',
@@ -105,7 +115,7 @@ const corsOptions = {
     if (isAllowedOrigin(origin)) return cb(null, true);
     return cb(null, false);
   },
-  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   maxAge: 86400
 };
@@ -127,13 +137,20 @@ function getPublicMenuItems() {
   return db
     .prepare(
       `
-      SELECT id, category, section, name, price_ugx, description, photo_url, available
+      SELECT id, category, section, name, price_ugx, description, photo_url, available, updated_at
       FROM menu_items
       WHERE available = 1
       ORDER BY section ASC, id DESC
     `
     )
     .all();
+}
+
+function getMenuRevision() {
+  const row = db
+    .prepare(`SELECT COUNT(*) AS count, COALESCE(MAX(updated_at), '') AS last_updated FROM menu_items`)
+    .get();
+  return `${row.count}:${row.last_updated}`;
 }
 
 function broadcastEvent(eventName, data) {
@@ -147,8 +164,10 @@ function broadcastEvent(eventName, data) {
   }
 }
 
-function broadcastMenuUpdate(reason = 'update') {
-  broadcastEvent('menu', { reason, ts: Date.now(), items: getPublicMenuItems() });
+function broadcastMenuUpdate(reason = 'update', itemId = null) {
+  const items = getPublicMenuItems();
+  const revision = getMenuRevision();
+  broadcastEvent('menu', { reason, itemId, revision, ts: Date.now(), items });
 }
 
 const ALLOWED_MIME_EXT = {
@@ -172,10 +191,10 @@ app.use(
   '/uploads',
   (req, res, next) => {
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
     next();
   },
-  express.static(UPLOAD_DIR, { maxAge: '7d' })
+  express.static(UPLOAD_DIR, { maxAge: '5m' })
 );
 
 function detectImageType(buf) {
@@ -293,15 +312,25 @@ function requireAdmin(req, res, next) {
   return verifyToken(token) ? next() : res.status(401).json({ error: 'Unauthorized' });
 }
 
+function setNoStore(res) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+}
+
 // Health check
 app.get('/health', (req, res) => {
-  res.json({ ok: true, service: 'kamwe-kamwe-api' });
+  setNoStore(res);
+  res.json({ ok: true, service: 'kamwe-kamwe-api', revision: getMenuRevision() });
 });
 
 // Public menu for guest PWA
 app.get('/api/menu', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  return res.json({ items: getPublicMenuItems() });
+  setNoStore(res);
+  return res.json({
+    revision: getMenuRevision(),
+    items: getPublicMenuItems()
+  });
 });
 
 // Live menu & order stream (SSE)
@@ -320,7 +349,12 @@ app.get('/api/menu/stream', (req, res) => {
 
   sseClients.add(res);
   res.write(
-    `event: menu\ndata: ${JSON.stringify({ reason: 'init', ts: Date.now(), items: getPublicMenuItems() })}\n\n`
+    `event: menu\ndata: ${JSON.stringify({
+      reason: 'init',
+      revision: getMenuRevision(),
+      ts: Date.now(),
+      items: getPublicMenuItems()
+    })}\n\n`
   );
 
   const cleanup = () => {
@@ -343,6 +377,7 @@ app.get('/api/menu/stream', (req, res) => {
 
 // Admin auth
 app.post('/api/admin/login', (req, res) => {
+  setNoStore(res);
   const passcode = String((req.body && req.body.passcode) || '').trim();
   if (!passcode || !safePasscodeMatch(passcode, ADMIN_PASSCODE)) {
     return res.status(401).json({ error: 'Invalid passcode.' });
@@ -354,21 +389,22 @@ app.post('/api/admin/login', (req, res) => {
 
 // Admin menu (includes hidden dishes)
 app.get('/api/admin/menu', requireAdmin, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
+  setNoStore(res);
   const items = db
     .prepare(
       `
-      SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at
+      SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at, updated_at
       FROM menu_items
       ORDER BY section ASC, id DESC
     `
     )
     .all();
-  return res.json({ items });
+  return res.json({ revision: getMenuRevision(), items });
 });
 
 // Create menu item
 app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res) => {
+  setNoStore(res);
   try {
     const body = req.body || {};
     const name = String(body.name || '').trim();
@@ -384,8 +420,8 @@ app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res) => 
     const info = db
       .prepare(
         `
-        INSERT INTO menu_items (category, section, name, price_ugx, description, photo_url, available)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO menu_items (category, section, name, price_ugx, description, photo_url, available, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))
       `
       )
       .run(category, section, name, priceUgx, description, photoUrl, available);
@@ -393,21 +429,22 @@ app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res) => 
     const item = db
       .prepare(
         `
-        SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at
+        SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at, updated_at
         FROM menu_items WHERE id = ?
       `
       )
       .get(info.lastInsertRowid);
 
-    broadcastMenuUpdate('created');
-    return res.status(201).json({ item });
+    broadcastMenuUpdate('created', item.id);
+    return res.status(201).json({ item, revision: getMenuRevision() });
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Failed to create menu item.' });
   }
 });
 
-// Update menu item
-app.patch('/api/admin/menu/:id', requireAdmin, upload.single('photo'), (req, res) => {
+// Shared update handler for PATCH and PUT
+function handleUpdateMenuItem(req, res) {
+  setNoStore(res);
   const id = parsePositiveId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Invalid menu item ID.' });
 
@@ -441,7 +478,7 @@ app.patch('/api/admin/menu/:id', requireAdmin, upload.single('photo'), (req, res
     db.prepare(
       `
       UPDATE menu_items
-      SET category = ?, section = ?, name = ?, price_ugx = ?, description = ?, photo_url = ?, available = ?
+      SET category = ?, section = ?, name = ?, price_ugx = ?, description = ?, photo_url = ?, available = ?, updated_at = datetime('now')
       WHERE id = ?
     `
     ).run(category, section, name, priceUgx, description, photoUrl, available, id);
@@ -449,21 +486,25 @@ app.patch('/api/admin/menu/:id', requireAdmin, upload.single('photo'), (req, res
     const item = db
       .prepare(
         `
-        SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at
+        SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at, updated_at
         FROM menu_items WHERE id = ?
       `
       )
       .get(id);
 
-    broadcastMenuUpdate('updated');
-    return res.json({ item });
+    broadcastMenuUpdate('updated', item.id);
+    return res.json({ item, revision: getMenuRevision() });
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Failed to update menu item.' });
   }
-});
+}
+
+app.patch('/api/admin/menu/:id', requireAdmin, upload.single('photo'), handleUpdateMenuItem);
+app.put('/api/admin/menu/:id', requireAdmin, upload.single('photo'), handleUpdateMenuItem);
 
 // Delete menu item
 app.delete('/api/admin/menu/:id', requireAdmin, (req, res) => {
+  setNoStore(res);
   const id = parsePositiveId(req.params.id);
   if (!id) return res.status(400).json({ error: 'Invalid menu item ID.' });
 
@@ -472,10 +513,35 @@ app.delete('/api/admin/menu/:id', requireAdmin, (req, res) => {
 
   db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
   removeUploadedPhoto(existing.photo_url);
-  broadcastMenuUpdate('deleted');
-  return res.json({ ok: true, id });
+  broadcastMenuUpdate('deleted', id);
+  return res.json({ ok: true, id, revision: getMenuRevision() });
 });
 
 // Guest order creation
 app.post('/api/orders', (req, res) => {
-  const { guest_name, phone, room_or_table, service_type, items, notes
+  setNoStore(res);
+  const { guest_name, phone, room_or_table, service_type, items, notes } = req.body || {};
+  const guestName = String(guest_name || '').trim();
+  const guestPhone = String(phone || '').trim();
+  const location = String(room_or_table || '').trim();
+  const serviceType = String(service_type || 'dine-in').trim() || 'dine-in';
+  const orderNotes = String(notes || '').trim().slice(0, 500);
+
+  if (!guestName || !guestPhone || !location || !Array.isArray(items) || !items.length) {
+    return res.status(400).json({ error: 'Missing required guest or order fields.' });
+  }
+
+  const normalizedItems = items
+    .map((i) => {
+      const qty = Math.max(1, Math.min(99, Math.round(Number(i && i.qty) || 1)));
+      const itemId = i && i.id != null ? Number(i.id) : null;
+      const dbItem =
+        Number.isInteger(itemId) && itemId > 0
+          ? db.prepare('SELECT id, name, price_ugx, available FROM menu_items WHERE id = ?').get(itemId)
+          : null;
+
+      if (dbItem && dbItem.available === 0) {
+        return null;
+      }
+
+      const name = dbItem ? dbItem.name
