@@ -68,8 +68,10 @@ function requireAdmin(req, res, next) {
   return verifyToken(t) ? next() : res.status(401).json({ error: 'Unauthorized' });
 }
 
+// Health check (usable as Render's health check path)
 app.get('/health', (req, res) => res.json({ ok: true, service: 'kamwe-kamwe-api' }));
 
+// Create a new order (guests)
 app.post('/api/orders', (req, res) => {
   const { guest_name, phone, room_or_table, service_type, items, total_ugx, notes } = req.body || {};
   if (!guest_name || !phone || !room_or_table || !Array.isArray(items) || !items.length) {
@@ -90,6 +92,7 @@ app.post('/api/orders', (req, res) => {
   return res.status(201).json({ id: info.lastInsertRowid, status: 'pending' });
 });
 
+// Admin login
 app.post('/api/admin/login', (req, res) => {
   const { passcode } = req.body || {};
   if (typeof passcode !== 'string' || passcode !== ADMIN_PASSCODE) {
@@ -98,6 +101,7 @@ app.post('/api/admin/login', (req, res) => {
   return res.json({ token: signToken({ role: 'admin', exp: Date.now() + 43200000 }) });
 });
 
+// List all orders (admin)
 app.get('/api/admin/orders', requireAdmin, (req, res) => {
   const rows = db.prepare('SELECT * FROM orders ORDER BY id DESC').all().map((r) => ({
     ...r,
@@ -106,6 +110,7 @@ app.get('/api/admin/orders', requireAdmin, (req, res) => {
   return res.json({ orders: rows });
 });
 
+// Update order status (admin)
 app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
   const status = String(req.body?.status || '');
   if (!['pending', 'preparing', 'completed', 'cancelled'].includes(status)) {
@@ -115,8 +120,14 @@ app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
   return info.changes ? res.json({ ok: true, status }) : res.status(404).json({ error: 'Order not found' });
 });
 
+// Static files + admin page
 const publicDir = path.join(__dirname, 'public');
 app.use(express.static(publicDir));
 app.get('/admin.html', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
+
+// Root route
+app.get('/', (req, res) => {
+  res.json({ status: 'ok', message: 'Kamwe Kamwe API is running' });
+});
 
 app.listen(PORT, () => console.log(`Kamwe Kamwe API listening on port ${PORT}`));
