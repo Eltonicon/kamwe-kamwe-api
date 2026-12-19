@@ -116,4 +116,557 @@ dialog::backdrop{background:#14213dcc}
 
     <section id="tab-add" hidden>
       <form id="addDishForm" class="card">
-        <h2
+        <h2 style="margin:0 0 .65rem">Add Dish &amp; Local Photo</h2>
+        <div class="grid">
+          <label class="lbl">Dish name<input id="dishName" required placeholder="e.g. Chicken luwombo"></label>
+          <label class="lbl">Section
+            <select id="dishSection">
+              <option>Breakfast</option>
+              <option selected>Main meals</option>
+              <option>Drinks</option>
+              <option>Desserts</option>
+            </select>
+          </label>
+          <label class="lbl">Price (UGX)<input id="dishPrice" type="number" min="0" step="500" required placeholder="35000"></label>
+          <label class="lbl">Description<input id="dishDesc" placeholder="Short guest description"></label>
+        </div>
+        <div class="row" style="margin-top:.75rem">
+          <label class="lbl">Local image (JPEG/PNG/WebP, max 5MB)<input id="dishPhoto" type="file" accept="image/jpeg,image/png,image/webp"></label>
+          <img id="preview" alt="Dish preview" class="fit">
+        </div>
+        <div style="margin-top:.85rem">
+          <button type="submit" id="addDishBtn" class="go">Save dish to menu</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="tab-tools" hidden>
+      <div class="card">
+        <h2 style="margin:0 0 .5rem">Front Desk Payment Notes (Device)</h2>
+        <div class="grid">
+          <label class="lbl">MTN Merchant / Number<input id="mtnNum" placeholder="e.g. 077..."></label>
+          <label class="lbl">Airtel Merchant / Number<input id="airtelNum" placeholder="e.g. 070..."></label>
+        </div>
+        <div class="row" style="margin-top:.7rem">
+          <button type="button" id="savePayBtn" class="ok fit">Save numbers</button>
+          <button type="button" id="clearTokenBtn" class="warn fit">Clear saved session</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="photoDlg">
+  <img id="photoDlgImg" alt="">
+  <div style="margin-top:.6rem;text-align:center"><button type="button" id="photoDlgClose">Close</button></div>
+</dialog>
+
+<script>
+const API_BASE = window.location.origin;
+const TOKEN_KEY = 'kamwe_admin_token';
+const PAY_KEY = 'kamwe_pay_notes';
+const THEME_KEY = 'kamwe_admin_theme';
+const SECTIONS = ['Breakfast', 'Main meals', 'Drinks', 'Desserts'];
+const ORDER_STATUSES = ['pending', 'preparing', 'completed', 'cancelled'];
+const FALLBACK_PIC = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#e8f1fb"/><text x="60" y="65" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" fill="#14213d">No photo</text></svg>');
+
+let ordersCache = [];
+let menuCache = [];
+let previewUrl = '';
+let isSyncing = false;
+
+const getToken = () => {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; }
+};
+const setToken = (t) => {
+  try {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+  } catch {}
+};
+const authHeaders = (extra = {}) => {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}`, ...extra } : { ...extra };
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const photoSrc = (u) => {
+  if (!u || typeof u !== 'string') return '';
+  if (/^https?:\/\//i.test(u)) return u;
+  return `${API_BASE}${u.startsWith('/') ? '' : '/'}${u}`;
+};
+
+function applyTheme(dark) {
+  document.body.classList.toggle('dark', Boolean(dark));
+  try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch {}
+}
+
+function say(text, isErr = false) {
+  const el = document.getElementById('status');
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = isErr ? 'err' : '';
+}
+
+function setLoggedIn(yes) {
+  const loggedIn = Boolean(yes);
+  document.getElementById('loginCard').hidden = loggedIn;
+  document.getElementById('app').hidden = !loggedIn;
+  document.getElementById('refreshBtn').hidden = !loggedIn;
+  document.getElementById('logoutBtn').hidden = !loggedIn;
+}
+
+function openTab(tab) {
+  document.querySelectorAll('#tabs button').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
+  });
+  ['orders', 'menu', 'add', 'tools'].forEach((id) => {
+    document.getElementById(`tab-${id}`).hidden = id !== tab;
+  });
+}
+
+function clearPreview() {
+  const img = document.getElementById('preview');
+  if (previewUrl) {
+    URL.revokeObjectURL(previewUrl);
+    previewUrl = '';
+  }
+  img.style.display = 'none';
+  img.removeAttribute('src');
+}
+
+function handleUnauthorized(msg = 'Session expired. Sign in again.') {
+  setToken('');
+  setLoggedIn(false);
+  ordersCache = [];
+  menuCache = [];
+  say(msg, true);
+}
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, options);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    handleUnauthorized(data.error || 'Session expired. Sign in again.');
+    const err = new Error(data.error || 'Unauthorized');
+    err.status = 401;
+    throw err;
+  }
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function renderStats() {
+  document.getElementById('stOrders').textContent = String(ordersCache.length);
+  const activeCount = ordersCache.filter((o) => o.status === 'pending' || o.status === 'preparing').length;
+  document.getElementById('stActive').textContent = String(activeCount);
+  const revenue = ordersCache
+    .filter((o) => o.status !== 'cancelled')
+    .reduce((sum, o) => sum + (Number(o.total_ugx) || 0), 0);
+  document.getElementById('stRev').textContent = 'UGX ' + revenue.toLocaleString('en-US');
+}
+
+function renderOrders() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const st = document.getElementById('statusFilter').value;
+  const list = ordersCache.filter((o) => {
+    if (st !== 'all' && o.status !== st) return false;
+    if (!q) return true;
+    const items = Array.isArray(o.items) ? o.items.map((i) => i.item || i.name || '').join(' ') : '';
+    return [o.id, o.guest_name, o.phone, o.room_or_table, o.service_type, o.notes, items]
+      .join(' ')
+      .toLowerCase()
+      .includes(q);
+  });
+
+  const box = document.getElementById('ordersBox');
+  if (!list.length) {
+    box.innerHTML = '<div class="card">No matching orders.</div>';
+    return;
+  }
+
+  box.innerHTML = list.map((o) => {
+    const status = ORDER_STATUSES.includes(o.status) ? o.status : 'pending';
+    const items = Array.isArray(o.items)
+      ? o.items.map((i) => `${i.item || i.name || 'Item'}${i.cost ? ` (UGX ${Number(i.cost).toLocaleString('en-US')})` : ''}`).join(', ')
+      : '';
+    const optionsHtml = ORDER_STATUSES
+      .map((v) => `<option value="${v}" ${status === v ? 'selected' : ''}>${v}</option>`)
+      .join('');
+    return `
+      <article class="card">
+        <div class="row" style="justify-content:space-between">
+          <strong>#${esc(o.id)} · ${esc(o.guest_name)}</strong>
+          <span class="pill ${status}">${status}</span>
+        </div>
+        <div style="margin:.25rem 0"><strong>${esc(o.phone)}</strong> · ${esc(o.room_or_table)} · ${esc(o.service_type)}</div>
+        <div style="margin:.25rem 0">${esc(items)}</div>
+        ${o.notes ? `<div style="font-size:.88rem;color:var(--mute)">Notes: ${esc(o.notes)}</div>` : ''}
+        <div class="row" style="margin-top:.55rem">
+          <strong>UGX ${Number(o.total_ugx || 0).toLocaleString('en-US')}</strong>
+          <select class="fit order-status-select" data-order-id="${esc(o.id)}" aria-label="Order #${esc(o.id)} status">
+            ${optionsHtml}
+          </select>
+        </div>
+      </article>
+    `;
+  }).join('');
+}
+
+function renderMenu() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const list = menuCache.filter((d) => !q || [d.name, d.section, d.description].join(' ').toLowerCase().includes(q));
+  const box = document.getElementById('menuBox');
+  if (!list.length) {
+    box.innerHTML = '<div class="card">No dishes yet. Use "+ Add Dish".</div>';
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const d of list) {
+    const card = document.createElement('article');
+    card.className = 'dish' + (d.available ? '' : ' off');
+
+    const img = document.createElement('img');
+    img.className = 'pic';
+    const src = photoSrc(d.photo_url);
+    img.src = src || FALLBACK_PIC;
+    img.alt = d.name || 'Dish photo';
+    img.onerror = () => { img.onerror = null; img.src = FALLBACK_PIC; };
+    img.onclick = () => {
+      if (!src) return;
+      const dlgImg = document.getElementById('photoDlgImg');
+      dlgImg.src = src;
+      dlgImg.alt = d.name || 'Dish photo';
+      document.getElementById('photoDlg').showModal();
+    };
+
+    const nameInp = document.createElement('input');
+    nameInp.value = d.name || '';
+    nameInp.placeholder = 'Dish name';
+
+    const secSel = document.createElement('select');
+    const dishSections = SECTIONS.includes(d.section) ? SECTIONS : [...SECTIONS, d.section].filter(Boolean);
+    for (const sec of dishSections) {
+      const opt = document.createElement('option');
+      opt.value = sec;
+      opt.textContent = sec;
+      if (d.section === sec) opt.selected = true;
+      secSel.append(opt);
+    }
+
+    const priceInp = document.createElement('input');
+    priceInp.type = 'number';
+    priceInp.min = '0';
+    priceInp.step = '500';
+    priceInp.value = String(Number(d.price_ugx) || 0);
+
+    const descInp = document.createElement('input');
+    descInp.value = d.description || '';
+    descInp.placeholder = 'Description';
+
+    const fileInp = document.createElement('input');
+    fileInp.type = 'file';
+    fileInp.accept = 'image/jpeg,image/png,image/webp';
+
+    const actions = document.createElement('div');
+    actions.className = 'row';
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'ok fit';
+    saveBtn.textContent = 'Save';
+
+    const availBtn = document.createElement('button');
+    availBtn.type = 'button';
+    availBtn.className = 'fit';
+    availBtn.textContent = d.available ? 'Hide' : 'Show';
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'bad fit';
+    delBtn.textContent = 'Delete';
+
+    const setBusy = (busy) => {
+      saveBtn.disabled = availBtn.disabled = delBtn.disabled = busy;
+    };
+
+    saveBtn.onclick = async () => {
+      const nextName = nameInp.value.trim();
+      if (!nextName) return say('Dish name cannot be empty.', true);
+      setBusy(true);
+      say(`Saving ${nextName}...`);
+      try {
+        const fd = new FormData();
+        fd.append('name', nextName);
+        fd.append('section', secSel.value);
+        fd.append('price_ugx', String(Math.max(0, Number(priceInp.value) || 0)));
+        fd.append('description', descInp.value.trim());
+        if (fileInp.files?.[0]) fd.append('photo', fileInp.files[0]);
+        await apiJson(`${API_BASE}/api/admin/menu/${d.id}`, {
+          method: 'PATCH',
+          headers: authHeaders(),
+          body: fd
+        });
+        fileInp.value = '';
+        say(`Updated ${nextName}.`);
+        await loadMenu();
+      } catch (err) {
+        if (err.status !== 401) say(err.message, true);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    availBtn.onclick = async () => {
+      setBusy(true);
+      try {
+        const fd = new FormData();
+        fd.append('available', d.available ? 'false' : 'true');
+        await apiJson(`${API_BASE}/api/admin/menu/${d.id}`, {
+          method: 'PATCH',
+          headers: authHeaders(),
+          body: fd
+        });
+        say(`${d.name} is now ${d.available ? 'hidden' : 'visible'}.`);
+        await loadMenu();
+      } catch (err) {
+        if (err.status !== 401) say(err.message, true);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    delBtn.onclick = async () => {
+      if (!confirm(`Delete "${d.name}"?`)) return;
+      setBusy(true);
+      try {
+        await apiJson(`${API_BASE}/api/admin/menu/${d.id}`, {
+          method: 'DELETE',
+          headers: authHeaders()
+        });
+        say(`Deleted ${d.name}.`);
+        await loadMenu();
+      } catch (err) {
+        if (err.status !== 401) say(err.message, true);
+      } finally {
+        setBusy(false);
+      }
+    };
+
+    actions.append(saveBtn, availBtn, delBtn);
+    card.append(img, nameInp, secSel, priceInp, descInp, fileInp, actions);
+    frag.append(card);
+  }
+
+  box.innerHTML = '';
+  box.append(frag);
+}
+
+async function loadOrders() {
+  const data = await apiJson(`${API_BASE}/api/admin/orders`, { headers: authHeaders() });
+  ordersCache = Array.isArray(data.orders) ? data.orders : [];
+  renderStats();
+  renderOrders();
+}
+
+async function loadMenu() {
+  const data = await apiJson(`${API_BASE}/api/admin/menu`, { headers: authHeaders() });
+  menuCache = Array.isArray(data.items) ? data.items : [];
+  renderMenu();
+}
+
+async function loadAll() {
+  if (!getToken()) return;
+  if (isSyncing) return;
+  isSyncing = true;
+  const refreshBtn = document.getElementById('refreshBtn');
+  refreshBtn.disabled = true;
+  say('Syncing with Kamwe Kamwe API...');
+
+  try {
+    const results = await Promise.allSettled([loadOrders(), loadMenu()]);
+    if (!getToken()) return;
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length) {
+      say(failed[0].reason?.message || 'Failed to sync admin data.', true);
+      return;
+    }
+    say('Synced.');
+  } finally {
+    isSyncing = false;
+    refreshBtn.disabled = false;
+  }
+}
+
+// Event wiring
+try { applyTheme(localStorage.getItem(THEME_KEY) === 'dark'); } catch {}
+document.getElementById('themeBtn').onclick = () => applyTheme(!document.body.classList.contains('dark'));
+document.querySelectorAll('#tabs button').forEach((b) => {
+  b.onclick = () => openTab(b.dataset.tab);
+});
+
+document.getElementById('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const btn = form.querySelector('button[type="submit"]');
+  const input = document.getElementById('passcode');
+  const passcode = (input.value || '').trim();
+  if (!passcode) return say('Enter the admin passcode.', true);
+
+  btn.disabled = true;
+  say('Signing in...');
+  try {
+    const res = await fetch(`${API_BASE}/api/admin/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passcode })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.token) {
+      throw new Error(data.error || `Login failed (${res.status})`);
+    }
+    setToken(data.token);
+    input.value = '';
+    setLoggedIn(true);
+    openTab('orders');
+    await loadAll();
+  } catch (err) {
+    setToken('');
+    setLoggedIn(false);
+    say(err.message || 'Could not complete sign in.', true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('logoutBtn').onclick = () => {
+  handleUnauthorized('Signed out.');
+};
+document.getElementById('clearTokenBtn').onclick = () => {
+  handleUnauthorized('Session cleared.');
+};
+document.getElementById('refreshBtn').onclick = () => loadAll();
+document.getElementById('search').oninput = () => {
+  renderOrders();
+  renderMenu();
+};
+document.getElementById('statusFilter').onchange = () => renderOrders();
+document.getElementById('photoDlgClose').onclick = () => document.getElementById('photoDlg').close();
+
+document.getElementById('ordersBox').addEventListener('change', async (e) => {
+  const sel = e.target.closest('select.order-status-select');
+  if (!sel) return;
+  const id = sel.dataset.orderId;
+  const status = sel.value;
+  sel.disabled = true;
+  try {
+    await apiJson(`${API_BASE}/api/admin/orders/${id}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status })
+    });
+    say(`Order #${id} updated to ${status}.`);
+    await loadOrders();
+  } catch (err) {
+    if (err.status !== 401) say(err.message, true);
+    await loadOrders();
+  } finally {
+    sel.disabled = false;
+  }
+});
+
+document.getElementById('dishPhoto').onchange = (e) => {
+  const f = e.target.files?.[0];
+  clearPreview();
+  if (!f) return;
+  previewUrl = URL.createObjectURL(f);
+  const img = document.getElementById('preview');
+  img.src = previewUrl;
+  img.style.display = 'block';
+};
+
+document.getElementById('addDishForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  const btn = document.getElementById('addDishBtn');
+  const name = document.getElementById('dishName').value.trim();
+  if (!name) return say('Dish name is required.', true);
+
+  btn.disabled = true;
+  say('Uploading dish & photo...');
+  try {
+    const fd = new FormData();
+    fd.append('name', name);
+    fd.append('section', document.getElementById('dishSection').value);
+    fd.append('price_ugx', String(Math.max(0, Number(document.getElementById('dishPrice').value) || 0)));
+    fd.append('description', document.getElementById('dishDesc').value.trim());
+    const file = document.getElementById('dishPhoto').files?.[0];
+    if (file) fd.append('photo', file);
+
+    await apiJson(`${API_BASE}/api/admin/menu`, {
+      method: 'POST',
+      headers: authHeaders(),
+      body: fd
+    });
+
+    form.reset();
+    clearPreview();
+    say('Dish added to menu.');
+    await loadMenu();
+    openTab('menu');
+  } catch (err) {
+    if (err.status !== 401) say(err.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.getElementById('exportCsvBtn').onclick = () => {
+  const rows = [['id', 'guest_name', 'phone', 'room_or_table', 'service_type', 'total_ugx', 'status', 'created_at']];
+  for (const o of ordersCache) {
+    rows.push([o.id, o.guest_name, o.phone, o.room_or_table, o.service_type, o.total_ugx, o.status, o.created_at]);
+  }
+  const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'kamwe-kamwe-orders.csv';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+try {
+  const p = JSON.parse(localStorage.getItem(PAY_KEY) || '{}');
+  if (p.mtn) document.getElementById('mtnNum').value = p.mtn;
+  if (p.airtel) document.getElementById('airtelNum').value = p.airtel;
+} catch {}
+
+document.getElementById('savePayBtn').onclick = () => {
+  try {
+    localStorage.setItem(PAY_KEY, JSON.stringify({
+      mtn: document.getElementById('mtnNum').value.trim(),
+      airtel: document.getElementById('airtelNum').value.trim()
+    }));
+    say('Payment notes saved on this device.');
+  } catch {
+    say('Could not save payment notes on this device.', true);
+  }
+};
+
+if (getToken()) {
+  setLoggedIn(true);
+  loadAll().catch((err) => {
+    if (err?.status !== 401) say(err?.message || 'Session check failed.', true);
+  });
+} else {
+  setLoggedIn(false);
+}
+</script>
+</body>
+</html>
