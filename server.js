@@ -88,36 +88,103 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:5500'
 ];
 
-app.use(
-  cors({
-    origin(origin, cb) {
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) return cb(null, true);
-      return cb(null, false);
-    }
-  })
-);
+function isAllowedOrigin(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    return (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.endsWith('.onrender.com') &&
+      parsed.hostname.startsWith('kamwe-kamwe')
+    );
+  } catch {
+    return false;
+  }
+}
+
+const corsOptions = {
+  origin(origin, cb) {
+    if (isAllowedOrigin(origin)) return cb(null, true);
+    return cb(null, false);
+  },
+  methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+  maxAge: 86400
+};
+
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
+
+app.use((req, res, next) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  next();
+});
 
 app.use(express.json({ limit: '256kb' }));
+
+// SSE subscribers for instant customer menu & order sync
+const sseClients = new Set();
+
+function getPublicMenuItems() {
+  return db
+    .prepare(
+      `
+      SELECT id, category, section, name, price_ugx, description, photo_url, available
+      FROM menu_items
+      WHERE available = 1
+      ORDER BY section ASC, id DESC
+    `
+    )
+    .all();
+}
+
+function broadcastEvent(eventName, data) {
+  const payload = `event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(payload);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+function broadcastMenuUpdate(reason = 'update') {
+  broadcastEvent('menu', { reason, ts: Date.now(), items: getPublicMenuItems() });
+}
+
+const ALLOWED_MIME_EXT = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp'
+};
 
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter(req, file, cb) {
-    if (/^image\/(jpeg|jpg|png|webp)$/i.test(file.mimetype)) return cb(null, true);
+    const mime = String(file.mimetype || '').toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(ALLOWED_MIME_EXT, mime)) return cb(null, true);
     return cb(new Error('Only JPEG, PNG, or WebP images are allowed.'));
   }
 });
 
-app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '7d' }));
+app.use(
+  '/uploads',
+  (req, res, next) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    next();
+  },
+  express.static(UPLOAD_DIR, { maxAge: '7d' })
+);
 
 function saveUploadedPhoto(file) {
   if (!file || !file.buffer) return '';
-  const ext =
-    file.mimetype === 'image/png'
-      ? '.png'
-      : file.mimetype === 'image/webp'
-        ? '.webp'
-        : '.jpg';
+  const mime = String(file.mimetype || '').toLowerCase();
+  const ext = ALLOWED_MIME_EXT[mime] || '.jpg';
   const filename = `dish-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
   const resolvedUploadRoot = path.resolve(UPLOAD_DIR);
   const fullPath = path.resolve(resolvedUploadRoot, filename);
@@ -157,6 +224,13 @@ function parseAvailableFlag(value, fallback) {
     return 0;
   }
   return 1;
+}
+
+function safePasscodeMatch(input, expected) {
+  const a = Buffer.from(String(input || ''), 'utf8');
+  const b = Buffer.from(String(expected || ''), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 function signToken(payload) {
@@ -206,21 +280,42 @@ app.get('/health', (req, res) => {
 
 // Public menu for guest PWA
 app.get('/api/menu', (req, res) => {
-  const items = db
-    .prepare(
-      `
-      SELECT id, category, section, name, price_ugx, description, photo_url, available
-      FROM menu_items
-      WHERE available = 1
-      ORDER BY section ASC, id DESC
-    `
-    )
-    .all();
-  return res.json({ items });
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  return res.json({ items: getPublicMenuItems() });
+});
+
+// Live menu & order stream (SSE)
+app.get('/api/menu/stream', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+
+  sseClients.add(res);
+  res.write(
+    `event: menu\ndata: ${JSON.stringify({ reason: 'init', ts: Date.now(), items: getPublicMenuItems() })}\n\n`
+  );
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(keepAlive);
+      sseClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(res);
+  });
 });
 
 // Admin menu (includes hidden dishes for Hide/Show toggles)
 app.get('/api/admin/menu', requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const items = db
     .prepare(
       `
@@ -246,8 +341,22 @@ app.post('/api/orders', (req, res) => {
     return res.status(400).json({ error: 'Missing required guest or order fields.' });
   }
 
+  const normalizedItems = items
+    .map((i) => ({
+      id: i && i.id != null ? Number(i.id) : undefined,
+      item: String((i && (i.item || i.name)) || '').trim(),
+      cost: Math.max(0, Number(i && i.cost) || 0)
+    }))
+    .filter((i) => i.item.length > 0);
+
+  if (!normalizedItems.length) {
+    return res.status(400).json({ error: 'Order items cannot be empty.' });
+  }
+
+  const computedTotal = normalizedItems.reduce((sum, i) => sum + i.cost, 0);
   const parsedTotal = Number(total_ugx);
-  const safeTotal = Number.isFinite(parsedTotal) && parsedTotal >= 0 ? Math.round(parsedTotal) : 0;
+  const safeTotal =
+    Number.isFinite(parsedTotal) && parsedTotal >= 0 ? Math.round(parsedTotal) : Math.round(computedTotal);
 
   const info = db
     .prepare(
@@ -261,18 +370,20 @@ app.post('/api/orders', (req, res) => {
       String(phone).trim(),
       String(room_or_table).trim(),
       String(service_type || 'Order').trim(),
-      JSON.stringify(items),
+      JSON.stringify(normalizedItems),
       safeTotal,
       String(notes || '').trim()
     );
 
-  return res.status(201).json({ id: Number(info.lastInsertRowid), status: 'pending' });
+  const orderId = Number(info.lastInsertRowid);
+  broadcastEvent('order', { reason: 'created', id: orderId, ts: Date.now() });
+  return res.status(201).json({ id: orderId, status: 'pending' });
 });
 
 // Admin login
 app.post('/api/admin/login', (req, res) => {
   const { passcode } = req.body || {};
-  if (typeof passcode !== 'string' || passcode.trim() !== ADMIN_PASSCODE) {
+  if (typeof passcode !== 'string' || !safePasscodeMatch(passcode.trim(), ADMIN_PASSCODE)) {
     return res.status(401).json({ error: 'Invalid passcode' });
   }
   return res.json({ token: signToken({ role: 'admin', exp: Date.now() + 43200000 }) });
@@ -280,6 +391,7 @@ app.post('/api/admin/login', (req, res) => {
 
 // Admin: list orders
 app.get('/api/admin/orders', requireAdmin, (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   const rows = db
     .prepare('SELECT * FROM orders ORDER BY id DESC')
     .all()
@@ -306,114 +418,11 @@ app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
   }
 
   const info = db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
-  return info.changes ? res.json({ ok: true, status }) : res.status(404).json({ error: 'Order not found' });
+  if (!info.changes) return res.status(404).json({ error: 'Order not found' });
+
+  broadcastEvent('order', { reason: 'updated', id, status, ts: Date.now() });
+  return res.json({ ok: true, status });
 });
 
 // Admin: add dish with local file upload
-app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res) => {
-  const name = String(req.body?.name || '').trim();
-  if (!name) return res.status(400).json({ error: 'Dish name is required.' });
-
-  const rawPrice = Number(req.body?.price_ugx);
-  const priceUgx = Number.isFinite(rawPrice) && rawPrice >= 0 ? Math.round(rawPrice) : 0;
-  const photoUrl = saveUploadedPhoto(req.file);
-
-  const info = db
-    .prepare(
-      `
-      INSERT INTO menu_items (category, section, name, price_ugx, description, photo_url, available)
-      VALUES ('Food menu', ?, ?, ?, ?, ?, 1)
-    `
-    )
-    .run(
-      String(req.body?.section || 'Main meals').trim() || 'Main meals',
-      name,
-      priceUgx,
-      String(req.body?.description || '').trim(),
-      photoUrl
-    );
-
-  return res.status(201).json({ id: Number(info.lastInsertRowid), photo_url: photoUrl });
-});
-
-// Admin: update dish details or replace photo
-app.patch('/api/admin/menu/:id', requireAdmin, upload.single('photo'), (req, res) => {
-  const id = parsePositiveId(req.params.id);
-  if (!id) return res.status(400).json({ error: 'Invalid dish ID' });
-
-  const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
-  if (!existing) return res.status(404).json({ error: 'Dish not found.' });
-
-  const name = req.body?.name !== undefined ? String(req.body.name).trim() : existing.name;
-  if (!name) return res.status(400).json({ error: 'Dish name cannot be empty.' });
-
-  const section =
-    req.body?.section !== undefined ? String(req.body.section).trim() || 'Main meals' : existing.section;
-
-  const rawPrice = req.body?.price_ugx !== undefined ? Number(req.body.price_ugx) : existing.price_ugx;
-  const priceUgx = Number.isFinite(rawPrice) && rawPrice >= 0 ? Math.round(rawPrice) : existing.price_ugx;
-
-  const description =
-    req.body?.description !== undefined ? String(req.body.description).trim() : existing.description;
-
-  const available = parseAvailableFlag(req.body?.available, existing.available);
-
-  let photoUrl = existing.photo_url;
-  if (req.file) {
-    const nextPhotoUrl = saveUploadedPhoto(req.file);
-    removeUploadedPhoto(existing.photo_url);
-    photoUrl = nextPhotoUrl;
-  }
-
-  db.prepare(
-    `
-    UPDATE menu_items
-    SET name = ?, section = ?, price_ugx = ?, description = ?, photo_url = ?, available = ?
-    WHERE id = ?
-  `
-  ).run(name, section, priceUgx, description, photoUrl, available, id);
-
-  return res.json({ ok: true, photo_url: photoUrl, available });
-});
-
-// Admin: delete dish and its local photo file
-app.delete('/api/admin/menu/:id', requireAdmin, (req, res) => {
-  const id = parsePositiveId(req.params.id);
-  if (!id) return res.status(400).json({ error: 'Invalid dish ID' });
-
-  const existing = db.prepare('SELECT photo_url FROM menu_items WHERE id = ?').get(id);
-  if (!existing) return res.status(404).json({ error: 'Dish not found.' });
-
-  removeUploadedPhoto(existing.photo_url);
-  db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
-  return res.json({ ok: true });
-});
-
-// Static files + admin page
-const publicDir = path.join(__dirname, 'public');
-app.use(express.static(publicDir));
-app.get('/admin.html', (req, res) => res.sendFile(path.join(publicDir, 'admin.html')));
-
-// Root route
-app.get('/', (req, res) => {
-  res.json({ status: 'ok', message: 'Kamwe Kamwe API is running' });
-});
-
-// Upload & JSON error handler
-app.use((err, req, res, next) => {
-  if (err && err.name === 'MulterError') {
-    return res.status(400).json({ error: err.message || 'Upload failed.' });
-  }
-  if (err && err.type === 'entity.parse.failed') {
-    return res.status(400).json({ error: 'Invalid JSON payload.' });
-  }
-  if (err && /Only JPEG|PNG|WebP/i.test(err.message || '')) {
-    return res.status(400).json({ error: err.message });
-  }
-  console.error('SERVER_ERROR:', err && err.stack ? err.stack : err);
-  return res.status(500).json({ error: 'Internal server error.' });
-});
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Kamwe Kamwe API listening on port ${PORT}`);
-});
+app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res)
