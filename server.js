@@ -31,7 +31,7 @@ db.exec(`
 `);
 
 const ALLOWED_ORIGINS = [
-    'https://kamwe-kamwe-api.onrender.com',
+  'https://kamwe-kamwe-api.onrender.com',
   'https://kamwe-kamwe-hotel-ocip.onrender.com',
   'https://kamwe-kamwe-hotel-64pu.onrender.com',
   'http://localhost:3000',
