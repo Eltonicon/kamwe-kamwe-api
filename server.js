@@ -316,25 +316,40 @@ app.get('/api/menu/stream', (req, res) => {
     Connection: 'keep-alive',
     'X-Accel-Buffering': 'no'
   });
+  res.flushHeaders?.();
 
   sseClients.add(res);
   res.write(
     `event: menu\ndata: ${JSON.stringify({ reason: 'init', ts: Date.now(), items: getPublicMenuItems() })}\n\n`
   );
 
+  const cleanup = () => {
+    clearInterval(keepAlive);
+    sseClients.delete(res);
+  };
+
   const keepAlive = setInterval(() => {
     try {
       res.write(': ping\n\n');
     } catch {
-      clearInterval(keepAlive);
-      sseClients.delete(res);
+      cleanup();
     }
   }, 25000);
 
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    sseClients.delete(res);
-  });
+  req.on('close', cleanup);
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+});
+
+// Admin auth
+app.post('/api/admin/login', (req, res) => {
+  const passcode = String((req.body && req.body.passcode) || '').trim();
+  if (!passcode || !safePasscodeMatch(passcode, ADMIN_PASSCODE)) {
+    return res.status(401).json({ error: 'Invalid passcode.' });
+  }
+  const exp = Date.now() + TOKEN_TTL_MS;
+  const token = signToken({ role: 'admin', exp });
+  return res.json({ token, expires_at: exp });
 });
 
 // Admin menu (includes hidden dishes)
@@ -352,19 +367,115 @@ app.get('/api/admin/menu', requireAdmin, (req, res) => {
   return res.json({ items });
 });
 
+// Create menu item
+app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res) => {
+  try {
+    const body = req.body || {};
+    const name = String(body.name || '').trim();
+    if (!name) return res.status(400).json({ error: 'Item name is required.' });
+
+    const category = String(body.category || 'Food menu').trim() || 'Food menu';
+    const section = String(body.section || 'Main meals').trim() || 'Main meals';
+    const description = String(body.description || '').trim();
+    const priceUgx = Math.max(0, Math.round(Number(body.price_ugx) || 0));
+    const available = parseAvailableFlag(body.available, 1);
+    const photoUrl = req.file ? saveUploadedPhoto(req.file) : '';
+
+    const info = db
+      .prepare(
+        `
+        INSERT INTO menu_items (category, section, name, price_ugx, description, photo_url, available)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+      `
+      )
+      .run(category, section, name, priceUgx, description, photoUrl, available);
+
+    const item = db
+      .prepare(
+        `
+        SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at
+        FROM menu_items WHERE id = ?
+      `
+      )
+      .get(info.lastInsertRowid);
+
+    broadcastMenuUpdate('created');
+    return res.status(201).json({ item });
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Failed to create menu item.' });
+  }
+});
+
+// Update menu item
+app.patch('/api/admin/menu/:id', requireAdmin, upload.single('photo'), (req, res) => {
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Invalid menu item ID.' });
+
+  const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
+
+  try {
+    const body = req.body || {};
+    const name = body.name !== undefined ? String(body.name || '').trim() : existing.name;
+    if (!name) return res.status(400).json({ error: 'Item name cannot be empty.' });
+
+    const category =
+      body.category !== undefined ? String(body.category || '').trim() || existing.category : existing.category;
+    const section =
+      body.section !== undefined ? String(body.section || '').trim() || existing.section : existing.section;
+    const description =
+      body.description !== undefined ? String(body.description || '').trim() : existing.description;
+    const priceUgx =
+      body.price_ugx !== undefined
+        ? Math.max(0, Math.round(Number(body.price_ugx) || 0))
+        : existing.price_ugx;
+    const available = parseAvailableFlag(body.available, existing.available);
+
+    let photoUrl = existing.photo_url;
+    if (req.file) {
+      const nextPhoto = saveUploadedPhoto(req.file);
+      removeUploadedPhoto(existing.photo_url);
+      photoUrl = nextPhoto;
+    }
+
+    db.prepare(
+      `
+      UPDATE menu_items
+      SET category = ?, section = ?, name = ?, price_ugx = ?, description = ?, photo_url = ?, available = ?
+      WHERE id = ?
+    `
+    ).run(category, section, name, priceUgx, description, photoUrl, available, id);
+
+    const item = db
+      .prepare(
+        `
+        SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at
+        FROM menu_items WHERE id = ?
+      `
+      )
+      .get(id);
+
+    broadcastMenuUpdate('updated');
+    return res.json({ item });
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Failed to update menu item.' });
+  }
+});
+
+// Delete menu item
+app.delete('/api/admin/menu/:id', requireAdmin, (req, res) => {
+  const id = parsePositiveId(req.params.id);
+  if (!id) return res.status(400).json({ error: 'Invalid menu item ID.' });
+
+  const existing = db.prepare('SELECT * FROM menu_items WHERE id = ?').get(id);
+  if (!existing) return res.status(404).json({ error: 'Menu item not found.' });
+
+  db.prepare('DELETE FROM menu_items WHERE id = ?').run(id);
+  removeUploadedPhoto(existing.photo_url);
+  broadcastMenuUpdate('deleted');
+  return res.json({ ok: true, id });
+});
+
 // Guest order creation
 app.post('/api/orders', (req, res) => {
-  const { guest_name, phone, room_or_table, service_type, items, total_ugx, notes } = req.body || {};
-  if (
-    !String(guest_name || '').trim() ||
-    !String(phone || '').trim() ||
-    !String(room_or_table || '').trim() ||
-    !Array.isArray(items) ||
-    !items.length
-  ) {
-    return res.status(400).json({ error: 'Missing required guest or order fields.' });
-  }
-
-  const normalizedItems = items
-    .map((i) => ({
-      id: i && i.id != null ? Number
+  const { guest_name, phone, room_or_table, service_type, items, notes
