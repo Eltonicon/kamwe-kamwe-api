@@ -36,13 +36,9 @@ const DB_PATH = (process.env.DB_PATH || path.join(__dirname, 'data', 'kamwe.db')
 const UPLOAD_DIR = (process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), 'uploads')).trim();
 
 function ensureDir(dirPath, label) {
-  try {
-    fs.mkdirSync(dirPath, { recursive: true });
-    fs.accessSync(dirPath, fs.constants.R_OK | fs.constants.W_OK);
-  } catch (err) {
-    console.error(`FATAL: Cannot access/create ${label} at "${dirPath}":`, err.message);
-    throw err;
-  }
+  fs.mkdirSync(dirPath, { recursive: true });
+  fs.accessSync(dirPath, fs.constants.R_OK | fs.constants.W_OK);
+  return label;
 }
 
 ensureDir(path.dirname(DB_PATH), 'DB_PATH parent directory');
@@ -114,7 +110,7 @@ const corsOptions = {
 };
 
 app.use(cors(corsOptions));
-app.options(/.*/, cors(corsOptions));
+app.options('/{*splat}', cors(corsOptions));
 
 app.use((req, res, next) => {
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
@@ -181,11 +177,40 @@ app.use(
   express.static(UPLOAD_DIR, { maxAge: '7d' })
 );
 
+function detectImageType(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg';
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return '.png';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return '.webp';
+  }
+  return null;
+}
+
 function saveUploadedPhoto(file) {
   if (!file || !file.buffer) return '';
-  const mime = String(file.mimetype || '').toLowerCase();
-  const ext = ALLOWED_MIME_EXT[mime] || '.jpg';
-  const filename = `dish-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+  const detectedExt = detectImageType(file.buffer);
+  if (!detectedExt) {
+    throw new Error('Invalid or corrupted image file.');
+  }
+  const filename = `dish-${Date.now()}-${crypto.randomBytes(4).toString('hex')}${detectedExt}`;
   const resolvedUploadRoot = path.resolve(UPLOAD_DIR);
   const fullPath = path.resolve(resolvedUploadRoot, filename);
   if (!fullPath.startsWith(resolvedUploadRoot + path.sep)) {
@@ -201,10 +226,10 @@ function removeUploadedPhoto(photoUrl) {
   const resolvedUploadRoot = path.resolve(UPLOAD_DIR);
   const fullPath = path.resolve(resolvedUploadRoot, safeName);
   if (!fullPath.startsWith(resolvedUploadRoot + path.sep)) return;
-  if (fs.existsSync(fullPath)) {
-    try {
-      fs.unlinkSync(fullPath);
-    } catch (err) {
+  try {
+    fs.unlinkSync(fullPath);
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') {
       console.warn('Could not delete old photo:', fullPath, err.message);
     }
   }
@@ -286,143 +311,3 @@ app.get('/api/menu', (req, res) => {
 
 // Live menu & order stream (SSE)
 app.get('/api/menu/stream', (req, res) => {
-  res.writeHead(200, {
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    Connection: 'keep-alive',
-    'X-Accel-Buffering': 'no'
-  });
-
-  sseClients.add(res);
-  res.write(
-    `event: menu\ndata: ${JSON.stringify({ reason: 'init', ts: Date.now(), items: getPublicMenuItems() })}\n\n`
-  );
-
-  const keepAlive = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      clearInterval(keepAlive);
-      sseClients.delete(res);
-    }
-  }, 25000);
-
-  req.on('close', () => {
-    clearInterval(keepAlive);
-    sseClients.delete(res);
-  });
-});
-
-// Admin menu (includes hidden dishes for Hide/Show toggles)
-app.get('/api/admin/menu', requireAdmin, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const items = db
-    .prepare(
-      `
-      SELECT id, category, section, name, price_ugx, description, photo_url, available, created_at
-      FROM menu_items
-      ORDER BY section ASC, id DESC
-    `
-    )
-    .all();
-  return res.json({ items });
-});
-
-// Guest order creation
-app.post('/api/orders', (req, res) => {
-  const { guest_name, phone, room_or_table, service_type, items, total_ugx, notes } = req.body || {};
-  if (
-    !String(guest_name || '').trim() ||
-    !String(phone || '').trim() ||
-    !String(room_or_table || '').trim() ||
-    !Array.isArray(items) ||
-    !items.length
-  ) {
-    return res.status(400).json({ error: 'Missing required guest or order fields.' });
-  }
-
-  const normalizedItems = items
-    .map((i) => ({
-      id: i && i.id != null ? Number(i.id) : undefined,
-      item: String((i && (i.item || i.name)) || '').trim(),
-      cost: Math.max(0, Number(i && i.cost) || 0)
-    }))
-    .filter((i) => i.item.length > 0);
-
-  if (!normalizedItems.length) {
-    return res.status(400).json({ error: 'Order items cannot be empty.' });
-  }
-
-  const computedTotal = normalizedItems.reduce((sum, i) => sum + i.cost, 0);
-  const parsedTotal = Number(total_ugx);
-  const safeTotal =
-    Number.isFinite(parsedTotal) && parsedTotal >= 0 ? Math.round(parsedTotal) : Math.round(computedTotal);
-
-  const info = db
-    .prepare(
-      `
-      INSERT INTO orders (guest_name, phone, room_or_table, service_type, items_json, total_ugx, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `
-    )
-    .run(
-      String(guest_name).trim(),
-      String(phone).trim(),
-      String(room_or_table).trim(),
-      String(service_type || 'Order').trim(),
-      JSON.stringify(normalizedItems),
-      safeTotal,
-      String(notes || '').trim()
-    );
-
-  const orderId = Number(info.lastInsertRowid);
-  broadcastEvent('order', { reason: 'created', id: orderId, ts: Date.now() });
-  return res.status(201).json({ id: orderId, status: 'pending' });
-});
-
-// Admin login
-app.post('/api/admin/login', (req, res) => {
-  const { passcode } = req.body || {};
-  if (typeof passcode !== 'string' || !safePasscodeMatch(passcode.trim(), ADMIN_PASSCODE)) {
-    return res.status(401).json({ error: 'Invalid passcode' });
-  }
-  return res.json({ token: signToken({ role: 'admin', exp: Date.now() + 43200000 }) });
-});
-
-// Admin: list orders
-app.get('/api/admin/orders', requireAdmin, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const rows = db
-    .prepare('SELECT * FROM orders ORDER BY id DESC')
-    .all()
-    .map((r) => {
-      let items = [];
-      try {
-        items = JSON.parse(r.items_json);
-      } catch {
-        items = [];
-      }
-      return { ...r, items };
-    });
-  return res.json({ orders: rows });
-});
-
-// Admin: update order status
-app.patch('/api/admin/orders/:id', requireAdmin, (req, res) => {
-  const id = parsePositiveId(req.params.id);
-  if (!id) return res.status(400).json({ error: 'Invalid order ID' });
-
-  const status = String(req.body?.status || '').trim();
-  if (!['pending', 'preparing', 'completed', 'cancelled'].includes(status)) {
-    return res.status(400).json({ error: 'Invalid status' });
-  }
-
-  const info = db.prepare('UPDATE orders SET status = ? WHERE id = ?').run(status, id);
-  if (!info.changes) return res.status(404).json({ error: 'Order not found' });
-
-  broadcastEvent('order', { reason: 'updated', id, status, ts: Date.now() });
-  return res.json({ ok: true, status });
-});
-
-// Admin: add dish with local file upload
-app.post('/api/admin/menu', requireAdmin, upload.single('photo'), (req, res)
