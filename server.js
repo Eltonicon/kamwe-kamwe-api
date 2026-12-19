@@ -35,14 +35,13 @@ if (ADMIN_TOKEN_SECRET === 'change-this-secret') {
 const DB_PATH = (process.env.DB_PATH || path.join(__dirname, 'data', 'kamwe.db')).trim();
 const UPLOAD_DIR = (process.env.UPLOAD_DIR || path.join(path.dirname(DB_PATH), 'uploads')).trim();
 
-function ensureDir(dirPath, label) {
+function ensureDir(dirPath) {
   fs.mkdirSync(dirPath, { recursive: true });
   fs.accessSync(dirPath, fs.constants.R_OK | fs.constants.W_OK);
-  return label;
 }
 
-ensureDir(path.dirname(DB_PATH), 'DB_PATH parent directory');
-ensureDir(UPLOAD_DIR, 'UPLOAD_DIR');
+ensureDir(path.dirname(DB_PATH));
+ensureDir(UPLOAD_DIR);
 
 const db = new DatabaseSync(DB_PATH);
 
@@ -179,9 +178,7 @@ app.use(
 
 function detectImageType(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
-  // JPEG: FF D8 FF
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg';
-  // PNG: 89 50 4E 47 0D 0A 1A 0A
   if (
     buf[0] === 0x89 &&
     buf[1] === 0x50 &&
@@ -194,11 +191,7 @@ function detectImageType(buf) {
   ) {
     return '.png';
   }
-  // WebP: RIFF....WEBP
-  if (
-    buf.toString('ascii', 0, 4) === 'RIFF' &&
-    buf.toString('ascii', 8, 12) === 'WEBP'
-  ) {
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
     return '.webp';
   }
   return null;
@@ -223,91 +216,3 @@ function saveUploadedPhoto(file) {
 function removeUploadedPhoto(photoUrl) {
   if (!photoUrl || typeof photoUrl !== 'string' || !photoUrl.startsWith('/uploads/')) return;
   const safeName = path.basename(photoUrl);
-  const resolvedUploadRoot = path.resolve(UPLOAD_DIR);
-  const fullPath = path.resolve(resolvedUploadRoot, safeName);
-  if (!fullPath.startsWith(resolvedUploadRoot + path.sep)) return;
-  try {
-    fs.unlinkSync(fullPath);
-  } catch (err) {
-    if (err && err.code !== 'ENOENT') {
-      console.warn('Could not delete old photo:', fullPath, err.message);
-    }
-  }
-}
-
-function parsePositiveId(raw) {
-  const id = Number(raw);
-  return Number.isInteger(id) && id > 0 ? id : null;
-}
-
-function parseAvailableFlag(value, fallback) {
-  if (value === undefined) return fallback;
-  if (typeof value === 'boolean') return value ? 1 : 0;
-  if (typeof value === 'number') return value === 0 ? 0 : 1;
-  const normalized = String(value).trim().toLowerCase();
-  if (normalized === 'false' || normalized === '0' || normalized === 'no' || normalized === 'off') {
-    return 0;
-  }
-  return 1;
-}
-
-function safePasscodeMatch(input, expected) {
-  const a = Buffer.from(String(input || ''), 'utf8');
-  const b = Buffer.from(String(expected || ''), 'utf8');
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
-}
-
-function signToken(payload) {
-  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
-  const sig = crypto
-    .createHmac('sha256', ADMIN_TOKEN_SECRET)
-    .update(body)
-    .digest('base64url');
-  return `${body}.${sig}`;
-}
-
-function verifyToken(token) {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-  const [body, sig] = parts;
-  if (!body || !sig) return null;
-
-  const expected = crypto
-    .createHmac('sha256', ADMIN_TOKEN_SECRET)
-    .update(body)
-    .digest('base64url');
-
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-
-  try {
-    const data = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    if (!data || typeof data.exp !== 'number' || Date.now() > data.exp) return null;
-    return data;
-  } catch {
-    return null;
-  }
-}
-
-function requireAdmin(req, res, next) {
-  const authHeader = req.headers.authorization || '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  return verifyToken(token) ? next() : res.status(401).json({ error: 'Unauthorized' });
-}
-
-// Health check
-app.get('/health', (req, res) => {
-  res.json({ ok: true, service: 'kamwe-kamwe-api' });
-});
-
-// Public menu for guest PWA
-app.get('/api/menu', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-  return res.json({ items: getPublicMenuItems() });
-});
-
-// Live menu & order stream (SSE)
-app.get('/api/menu/stream', (req, res) => {
