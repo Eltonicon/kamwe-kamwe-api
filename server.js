@@ -60,4 +60,7 @@ function verifyToken(token) {
   const a = Buffer.from(sig);
   const b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
-  const data
+  const data = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  return Date.now() > data.exp ? null : data;
+}
+  
